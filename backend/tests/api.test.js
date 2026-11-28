@@ -398,4 +398,12 @@ describe('Output sanitizer', () => {
     assert.ok(!result.filePath.includes('<script>'), 'script tag should be encoded');
     assert.ok(result.filePath.includes('&lt;'), 'should use HTML entities');
   });
+
+  test('Date objects serialize to ISO strings instead of empty objects', async () => {
+    const { sanitizeOutput } = require('../src/middlewares/outputSanitizer');
+    const now = new Date('2026-11-28T06:00:00.000Z');
+    const result = sanitizeOutput({ createdAt: now, updatedAt: new Date('invalid') });
+    assert.equal(result.createdAt, '2026-11-28T06:00:00.000Z');
+    assert.equal(result.updatedAt, null);
+  });
 });

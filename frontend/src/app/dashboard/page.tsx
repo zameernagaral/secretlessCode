@@ -11,7 +11,18 @@ interface ScanItem {
   status: string;
   findingsCount: number;
   scanDurationMs?: number;
-  createdAt: string;
+  createdAt?: string | Date | null;
+}
+
+function formatScannedAt(value: unknown): string {
+  if (!value || (typeof value === 'object' && !(value instanceof Date))) {
+    return '—';
+  }
+  const parsed = new Date(value as string | number | Date);
+  if (Number.isNaN(parsed.getTime())) {
+    return '—';
+  }
+  return parsed.toLocaleString();
 }
 
 export default function DashboardPage() {
@@ -163,7 +174,7 @@ export default function DashboardPage() {
                     </td>
                     <td>{scan.findingsCount} secrets</td>
                     <td>{scan.scanDurationMs ? `${scan.scanDurationMs}ms` : '—'}</td>
-                    <td>{new Date(scan.createdAt).toLocaleString()}</td>
+                    <td>{formatScannedAt(scan.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>

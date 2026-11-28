@@ -13,6 +13,14 @@ interface Finding {
   filterCommand?: string;
 }
 
+interface ScanMeta {
+  repoUrl: string;
+  repoName?: string;
+  scannedAt?: string;
+  scanDurationMs?: number;
+  engineUsed?: string;
+}
+
 const STATIC_FINDINGS: Finding[] = [
   {
     type: 'AWS Access Key ID',
@@ -42,6 +50,8 @@ export default function SignatureConsole() {
   const [logStep, setLogStep] = useState(3); // Default 3 for static proof render
   const [errorMessage, setErrorMessage] = useState('');
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [downloadedReport, setDownloadedReport] = useState(false);
+  const [lastScanMeta, setLastScanMeta] = useState<ScanMeta | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [isInViewport, setIsInViewport] = useState(false);
   const consoleRef = useRef<HTMLElement>(null);
@@ -154,6 +164,13 @@ export default function SignatureConsole() {
       }
 
       const data = await res.json();
+      setLastScanMeta({
+        repoUrl: url.trim(),
+        repoName: data.data?.repo,
+        scannedAt: data.data?.scannedAt || new Date().toISOString(),
+        scanDurationMs: data.data?.scanDurationMs,
+        engineUsed: data.data?.engineUsed,
+      });
       const rawFindings = data.data?.findings || [];
       if (rawFindings.length > 0) {
         const mapped: Finding[] = rawFindings.map((f: any) => {
@@ -222,6 +239,76 @@ export default function SignatureConsole() {
     executeScan(demoUrl, true);
   };
 
+  const handleDownloadReport = () => {
+    const repoUrl = lastScanMeta?.repoUrl || targetUrl.trim() || 'https://github.com/unknown/repository';
+    const repoName = lastScanMeta?.repoName || repoUrl.replace(/^https?:\/\/github\.com\//i, '') || 'repository';
+    const scannedAt = lastScanMeta?.scannedAt || new Date().toISOString();
+
+    const sarifReport = {
+      $schema: 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: 'Secretless Code',
+              informationUri: 'https://secretless-code.vercel.app',
+              semanticVersion: '1.0.0',
+              rules: [],
+            },
+          },
+          invocations: [
+            {
+              executionSuccessful: true,
+              endTimeUtc: scannedAt,
+            },
+          ],
+          results: findings.map((f) => {
+            const [filePath, lineStr] = f.location.split(':');
+            return {
+              ruleId: f.type,
+              level: 'error',
+              message: {
+                text: `${f.type} detected (${f.token})`,
+              },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: {
+                      uri: filePath || f.location,
+                    },
+                    region: {
+                      startLine: Number(lineStr) || 1,
+                    },
+                  },
+                },
+              ],
+            };
+          }),
+          properties: {
+            repository: repoUrl,
+            scanDurationMs: lastScanMeta?.scanDurationMs ?? null,
+            engine: lastScanMeta?.engineUsed || 'gitleaks',
+            status: findings.length === 0 ? 'clean' : 'findings_detected',
+          },
+        },
+      ],
+    };
+
+    const safeRepoSlug = repoName.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-|-$/g, '') || 'repo';
+    const blob = new Blob([JSON.stringify(sarifReport, null, 2)], { type: 'application/sarif+json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `secretless-audit-${safeRepoSlug}.sarif.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDownloadedReport(true);
+    setTimeout(() => setDownloadedReport(false), 2500);
+  };
+
   return (
     <section
       ref={consoleRef}
@@ -244,8 +331,9 @@ export default function SignatureConsole() {
       )}
       {status === 'clean' && !shouldReduceMotion && (
         <BorderTrail
-          className="bg-gradient-to-r from-emerald-400 via-teal-300 to-green-500 opacity-90"
+          color="#34D399"
           size={120}
+          borderWidth={2}
           transition={{
             ease: 'linear',
             duration: 3.5,
@@ -454,11 +542,12 @@ export default function SignatureConsole() {
             </p>
             <motion.button
               type="button"
+              onClick={handleDownloadReport}
               whileTap={{ y: shouldReduceMotion ? 0 : 1 }}
               transition={{ duration: 0.12, ease: MECHANICAL_EASE }}
               className={styles.cleanBtn}
             >
-              Download audit report (SARIF)
+              {downloadedReport ? 'Downloaded SARIF report' : 'Download audit report (SARIF)'}
             </motion.button>
           </motion.section>
         )}

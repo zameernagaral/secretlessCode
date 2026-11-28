@@ -40,6 +40,10 @@ function maskRawMatch(raw = '') {
 function sanitizeOutput(value, parentKey) {
   if (value === null || value === undefined) return value;
 
+  if (value instanceof Date || Object.prototype.toString.call(value) === '[object Date]') {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+
   if (typeof value === 'string') {
     // Always mask rawMatch fields
     if (parentKey === 'rawMatch') {
